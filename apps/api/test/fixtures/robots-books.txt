@@ -1,0 +1,4 @@
+# Practice site: everything allowed, but slow down a little.
+User-agent: *
+Disallow:
+Crawl-delay: 1

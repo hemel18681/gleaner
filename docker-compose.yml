@@ -1,0 +1,47 @@
+# Everything on one machine, free: Postgres, the API (with its practice shop and a
+# built-in timer instead of GitHub Actions) and the dashboard.
+#   docker compose up --build
+#   docker compose exec api node dist/scripts/seed.js     (30 days of sample history)
+# Dashboard http://localhost:3000, practice shop http://localhost:3000/demo-shop
+#
+# This file is for your own machine only. NODE_ENV=development here lets the API
+# scrape its own practice shop on localhost, which production refuses on purpose.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gleaner
+      POSTGRES_PASSWORD: gleaner
+      POSTGRES_DB: gleaner
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U gleaner']
+      interval: 5s
+      retries: 10
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://gleaner:gleaner@db:5432/gleaner
+      APP_URL: http://localhost:3000
+      # Inside the container, localhost:3001 is the API itself, and your browser
+      # reaches the same address through the published port, so links work in both.
+      PUBLIC_API_URL: http://localhost:3001
+      ALLOW_PRIVATE_TARGETS: 'true'
+      RUN_SCHEDULER: 'true'
+      JOB_SECRET: local-compose-job-secret-0123456789
+    ports: ['3001:3001']
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args: { API_ORIGIN: 'http://api:3001' }
+    depends_on: [api]
+    ports: ['3000:3000']
+
+volumes:
+  db:

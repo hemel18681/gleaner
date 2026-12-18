@@ -1,0 +1,61 @@
+# The free scheduler. Every hour GitHub starts a machine, runs every scraper whose
+# time has come, writes the results straight to your database and shuts down.
+# The API and dashboard can sleep on free hosting; this keeps the history growing.
+#
+# Set these in Settings > Secrets and variables > Actions:
+#   secret   DATABASE_URL     your Postgres (for example Neon's free tier), with ?sslmode=require
+#   variable APP_URL          the dashboard address, used in the bot's User-Agent contact link
+#   variable PUBLIC_API_URL   the API address; the practice shop lives there
+#   variable SCRAPE_ENABLED   true to turn the hourly schedule on (off by default, so a new
+#                             fork or a private copy doesn't spend Actions minutes)
+#
+# GitHub may start scheduled runs a few minutes late and pauses them after 60 days
+# without a commit in a public repository. Run it by hand from the Actions tab any time.
+name: Scrape
+
+on:
+  schedule:
+    - cron: '17 * * * *' # every hour at :17, away from the busy top of the hour
+  workflow_dispatch:
+    inputs:
+      scraper:
+        description: 'Run one scraper now (its id). Leave empty to run whatever is due.'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scrape
+  cancel-in-progress: false # never stop a run halfway; the next one waits instead
+
+jobs:
+  scrape:
+    if: ${{ vars.SCRAPE_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --workspace apps/api --include-workspace-root=false
+      - run: npm run build -w apps/api
+      - name: Wake the API so the practice shop answers
+        if: ${{ vars.PUBLIC_API_URL != '' }}
+        run: curl --silent --show-error --max-time 90 --retry 3 --retry-delay 10 "${{ vars.PUBLIC_API_URL }}/api/health" || true
+      - name: Run scrapers
+        working-directory: apps/api
+        env:
+          NODE_ENV: production
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          APP_URL: ${{ vars.APP_URL || 'http://localhost:3000' }}
+          PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL || 'http://localhost:3001' }}
+          SCRAPER_ID: ${{ github.event.inputs.scraper }}
+        run: |
+          if [ -n "$SCRAPER_ID" ]; then
+            node dist/scripts/scrape.js --id "$SCRAPER_ID"
+          else
+            node dist/scripts/scrape.js --due
+          fi

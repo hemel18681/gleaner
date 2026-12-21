@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { AppConfig, CONFIG } from '../config';
+import { ActivityService } from '../activity/activity.service';
 import { RunnerService } from '../runs/runner.service';
 
 /**
@@ -16,7 +17,9 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
   constructor(
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly runner: RunnerService,
+    private readonly activity: ActivityService,
   ) {}
+  private lastPrune = 0;
 
   onApplicationBootstrap() {
     if (!this.config.runScheduler) return;
@@ -35,6 +38,10 @@ export class SchedulerService implements OnApplicationBootstrap, OnApplicationSh
     try {
       const runs = await this.runner.runDue({ max: 3, runner: 'api-timer' });
       for (const r of runs) this.logger.log(`${r.scraperName}: ${r.status}, ${r.itemsFound} items, ${r.itemsChanged} changed`);
+      if (Date.now() - this.lastPrune > 86_400_000) {
+        this.lastPrune = Date.now();
+        await this.activity.prune();
+      }
     } catch (err) {
       this.logger.error(err instanceof Error ? err.message : String(err));
     } finally {

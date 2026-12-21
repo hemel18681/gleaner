@@ -8,7 +8,11 @@ export const NAV = [
   { href: '/changes', label: 'Changes' },
   { href: '/runs', label: 'Runs' },
   { href: '/alerts', label: 'Alerts' },
+  { href: '/activity', label: 'Activity' },
 ] as const;
+
+/** Pages under the account menu rather than the main menu. */
+const ACCOUNT_TITLES: Record<string, string> = { '/search': 'Search', '/settings': 'Settings', '/team': 'Team' };
 
 /** Which menu entry a page belongs to: /scrapers/abc/edit is under Scrapers, /items/x is too. */
 export function activeNav(pathname: string): (typeof NAV)[number] | undefined {
@@ -23,6 +27,7 @@ export function pageTitle(pathname: string): string {
   if (/^\/scrapers\/[^/]+\/edit$/.test(pathname)) return 'Edit recipe';
   if (pathname.startsWith('/items/')) return 'Item';
   if (/^\/runs\/[^/]+$/.test(pathname)) return 'Run';
+  if (ACCOUNT_TITLES[pathname]) return ACCOUNT_TITLES[pathname];
   return activeNav(pathname)?.label ?? 'Gleaner';
 }
 
@@ -30,4 +35,25 @@ export function pageTitle(pathname: string): string {
 export function documentTitle(title: string | undefined): string {
   const t = title?.trim();
   return t ? `${t} · Gleaner` : 'Gleaner';
+}
+
+/**
+ * Where to go after signing in. Only a path on this site: not "//host" or "/\\host"
+ * (browsers read both as another site), and nothing with control characters.
+ */
+export function safeNext(next: string | null | undefined): string {
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return '/';
+  if (/[\u0000-\u001f\u007f]/.test(next)) return '/';
+  try {
+    const url = new URL(next, 'http://gleaner.invalid');
+    if (url.origin !== 'http://gleaner.invalid') return '/';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return '/';
+  }
+}
+
+/** The current page with its query, to come back to after signing in. */
+export function hereWithQuery(pathname: string, search: string): string {
+  return search ? `${pathname}?${search.replace(/^\?/, '')}` : pathname;
 }

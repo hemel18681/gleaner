@@ -12,10 +12,10 @@ function stored(i: ExtractedItem, removed = false): StoredItem {
 }
 
 describe('planRun', () => {
-  it('reports new items on the first run', () => {
+  it('learns what is there on the first run without calling it all new', () => {
     const plan = planRun([], [item('a', 10), item('b', 20)], { tracked, roles, complete: true, previousCount: 0 });
     expect(plan.inserts).toHaveLength(2);
-    expect(plan.changes.map((c) => c.kind)).toEqual(['new', 'new']);
+    expect(plan.changes).toEqual([]);
   });
 
   it('records price moves with their percentage and stock changes', () => {

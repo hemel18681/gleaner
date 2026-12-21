@@ -37,7 +37,8 @@ export async function api<T>(path: string, init: { method?: Method; body?: unkno
 export function toApiError(status: number, data: unknown): ApiError {
   const d = (data ?? {}) as { message?: unknown; fields?: Record<string, string>; error?: unknown };
   let message = Array.isArray(d.message) ? d.message.join(' ') : typeof d.message === 'string' ? d.message : '';
-  if (!message) message = defaultMessage(status);
+  // The rate limiter's own text ("ThrottlerException: Too Many Requests") means nothing to people.
+  if (!message || status === 429 || /Exception\b/.test(message)) message = defaultMessage(status);
   return new ApiError(status, message, d.fields ?? {});
 }
 

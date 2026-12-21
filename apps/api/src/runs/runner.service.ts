@@ -11,7 +11,7 @@ import { HostThrottle, realSleeper } from '../scraping/fetcher';
 import { Recipe, recipeSchema } from '../scraping/recipe';
 
 export type Trigger = 'schedule' | 'manual' | 'seed';
-export type RunStatus = 'succeeded' | 'partial' | 'failed' | 'suspicious';
+export type RunStatus = 'succeeded' | 'partial' | 'failed' | 'suspicious' | 'stopped';
 
 export interface ScraperRow {
   id: string;
@@ -20,6 +20,7 @@ export interface ScraperRow {
   interval_minutes: number;
   min_delay_ms: number;
   max_pages: number;
+  quiet_next_run?: boolean;
 }
 
 export interface RunSummary {
@@ -60,18 +61,18 @@ export class RunnerService {
   }
 
   /** Run one scraper now. Refuses if another runner holds it. */
-  async runNow(scraperId: string, runner = 'api', trigger: Trigger = 'manual'): Promise<RunSummary> {
+  async runNow(scraperId: string, runner = 'api', trigger: Trigger = 'manual', startedBy: string | null = null): Promise<RunSummary> {
     const exists = await this.db.query('select 1 from scrapers where id = $1', [scraperId]);
     if (!exists.length) throw new NotFoundException('No such scraper');
     const now = this.clock.now();
     const [scraper] = await this.db.query<ScraperRow>(
       `update scrapers set locked_until = $2
         where id = $1 and (locked_until is null or locked_until < $3)
-        returning id, name, recipe, interval_minutes, min_delay_ms, max_pages`,
+        returning id, name, recipe, interval_minutes, min_delay_ms, max_pages, quiet_next_run`,
       [scraperId, this.leaseEnd(now), now],
     );
-    if (!scraper) throw new ConflictException('This scraper is running right now. Try again in a minute.');
-    return this.execute(scraper, trigger, runner);
+    if (!scraper) throw new ConflictException('This scraper is running right now. Stop it on the Runs page, or try again when it finishes.');
+    return this.execute(scraper, trigger, runner, startedBy);
   }
 
   /**
@@ -92,7 +93,7 @@ export class RunnerService {
              order by next_run_at
              limit 1
              for update skip locked)
-          returning id, name, recipe, interval_minutes, min_delay_ms, max_pages`,
+          returning id, name, recipe, interval_minutes, min_delay_ms, max_pages, quiet_next_run`,
         [this.leaseEnd(now), now],
       );
       if (!scraper) break;
@@ -105,11 +106,31 @@ export class RunnerService {
     return new Date(now.getTime() + LEASE_MINUTES * 60_000);
   }
 
-  private async execute(scraper: ScraperRow, trigger: Trigger, runner: string): Promise<RunSummary> {
+  /**
+   * Asks a running run to stop after the page it is on. If no runner holds the scraper any
+   * more (the process that ran it was stopped), the run is closed as Stopped straight away.
+   */
+  async stop(runId: string) {
+    const [run] = await this.db.query<{ scraper_id: string; status: string; locked_until: Date | null }>(
+      `select r.scraper_id, r.status, s.locked_until from runs r join scrapers s on s.id = r.scraper_id where r.id = $1`,
+      [runId],
+    );
+    if (!run) throw new NotFoundException('No such run');
+    if (run.status !== 'running') throw new ConflictException('This run has already finished.');
+    const now = this.clock.now();
+    await this.db.query('update runs set stop_requested = true where id = $1', [runId]);
+    if (!run.locked_until || new Date(run.locked_until) < now) {
+      await this.db.query(`update runs set status = 'stopped', finished_at = $2, note = 'Stopped by hand. Its runner had already gone away.' where id = $1 and status = 'running'`, [runId, now]);
+      return { stopped: true, waiting: false };
+    }
+    return { stopped: false, waiting: true };
+  }
+
+  private async execute(scraper: ScraperRow, trigger: Trigger, runner: string, startedBy: string | null = null): Promise<RunSummary> {
     const startedAt = this.clock.now();
     const [{ id: runId }] = await this.db.query<{ id: string }>(
-      `insert into runs (scraper_id, trigger, runner, status, started_at) values ($1, $2, $3, 'running', $4) returning id`,
-      [scraper.id, trigger, runner, startedAt],
+      `insert into runs (scraper_id, trigger, runner, status, started_at, started_by) values ($1, $2, $3, 'running', $4, $5) returning id`,
+      [scraper.id, trigger, runner, startedAt, startedBy],
     );
     const logs: { at: Date; level: LogLevel; message: string }[] = [];
     const log = (level: LogLevel, message: string) => logs.push({ at: this.clock.now(), level, message: message.slice(0, 1000) });
@@ -136,10 +157,19 @@ export class RunnerService {
           throttle: this.throttle,
           robots: this.robots,
           log,
+          shouldStop: async () => {
+            const [row] = await this.db.query<{ stop_requested: boolean }>('select stop_requested from runs where id = $1', [runId]);
+            return row?.stop_requested === true;
+          },
         },
       );
       const summary = await this.record(scraper, runId, parsed.data, result, logs);
-      await this.alerts.evaluateRun(runId).catch((err) => this.logger.error(`Alerts for run ${runId} failed: ${err}`));
+      if (scraper.quiet_next_run && summary.status !== 'failed') {
+        // The key field changed: this run re-matched items, so its New and Gone are not news.
+        await this.db.query('update scrapers set quiet_next_run = false where id = $1', [scraper.id]);
+      } else {
+        await this.alerts.evaluateRun(runId).catch((err) => this.logger.error(`Alerts for run ${runId} failed: ${err}`));
+      }
       return summary;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -172,7 +202,7 @@ export class RunnerService {
       );
       const stored: StoredItem[] = storedRows.map((r) => ({ id: r.id, key: r.key, values: r.data, price: r.price, inStock: r.in_stock, hash: r.hash, removed: r.removed_at !== null }));
       const previousCount = stored.filter((s) => !s.removed).length;
-      const failed = result.pagesFetched === 0;
+      const failed = result.pagesFetched === 0 && !result.stopped;
       const plan = planRun(stored, failed ? [] : result.items, { tracked, roles, complete: result.complete, previousCount });
 
       let status: RunStatus = 'succeeded';
@@ -180,9 +210,13 @@ export class RunnerService {
       if (failed) {
         status = 'failed';
         error = result.errors[0] ?? 'No pages could be read';
-      } else if (plan.suspicious) status = 'suspicious';
+      } else if (result.stopped) status = 'stopped';
+      else if (plan.suspicious) status = 'suspicious';
       else if (!result.complete) status = 'partial';
-      const note = plan.suspicious ?? (status === 'partial' ? `Some pages could not be read, so nothing was marked removed.` : null);
+      const note =
+        status === 'stopped'
+          ? `Stopped by hand after ${result.pagesFetched} ${result.pagesFetched === 1 ? 'page' : 'pages'}. What it found is kept; nothing was marked gone.`
+          : (plan.suspicious ?? (status === 'partial' ? `Some pages could not be read, so nothing was marked removed.` : null));
       if (plan.suspicious) logs.push({ at: now, level: 'warn', message: plan.suspicious });
 
       const ids = new Map(stored.map((s) => [s.key, s.id]));

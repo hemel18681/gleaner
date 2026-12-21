@@ -1,22 +1,62 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { ChangeFeed } from '@/components/change-feed';
-import { ErrorNotice, Loading, NotFound, StatusPill } from '@/components/ui';
+import { useToast } from '@/components/feedback';
+import { useGuard } from '@/components/guard';
+import { usePrefs } from '@/components/session';
+import { ErrorNotice, Loading, NotFound, Spinner, StatusPill } from '@/components/ui';
 import { useData } from '@/components/use-data';
 import { useTitle } from '@/components/use-title';
+import { api } from '@/lib/api';
 import { bytes, dateTime, duration } from '@/lib/format';
 import type { RunDetail } from '@/lib/types';
 
 export default function RunPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const toast = useToast();
+  const guard = useGuard();
+  const { timeZone, dateStyle } = usePrefs();
   const { data, error, notFound, reload } = useData<RunDetail>(`/runs/${id}`);
+  const [busy, setBusy] = useState(false);
   useTitle(data ? `Run of ${data.scraperName}` : 'Run');
+
+  useEffect(() => {
+    if (data?.status !== 'running') return;
+    const t = setInterval(reload, 3000);
+    return () => clearInterval(t);
+  }, [data?.status, reload]);
+
   if (notFound) return <NotFound what="run" href="/runs" back="Back to runs" />;
   if (error) return <ErrorNotice error={error} retry={reload} />;
   if (!data) return <Loading what="the run" />;
   const start = new Date(data.startedAt).getTime();
+
+  const stop = guard(async () => {
+    setBusy(true);
+    try {
+      await api(`/runs/${id}/stop`, { method: 'POST' });
+      toast('Stopping after the page it is on…');
+      reload();
+    } catch (e) {
+      toast((e as Error).message, { tone: 'bad' });
+    } finally {
+      setBusy(false);
+    }
+  });
+  const rerun = guard(async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ runId: string }>(`/runs/${id}/rerun`, { method: 'POST' });
+      router.push(`/runs/${r.runId}`);
+    } catch (e) {
+      toast((e as Error).message, { tone: 'bad' });
+      setBusy(false);
+    }
+  });
 
   return (
     <>
@@ -26,11 +66,30 @@ export default function RunPage() {
             ← {data.scraperName}
           </Link>
           <h1>
-            Run of {dateTime(data.startedAt)} <StatusPill status={data.status} />
+            Run of {dateTime(data.startedAt, timeZone, dateStyle)} <StatusPill status={data.status} />
           </h1>
           <p>
-            {data.trigger === 'schedule' ? 'On schedule' : data.trigger === 'seed' ? 'Sample data' : 'Started by hand'} · ran on <span className="mono">{data.runner}</span> · took {duration(data.startedAt, data.finishedAt)}
+            {data.trigger === 'schedule' ? 'On schedule' : data.trigger === 'seed' ? 'Sample data' : data.startedBy ? `Started by ${data.startedBy}` : 'Started by hand'} · ran on <span className="mono">{data.runner}</span> ·{' '}
+            {data.status === 'running' ? 'still running' : `took ${duration(data.startedAt, data.finishedAt)}`}
           </p>
+        </div>
+        <div className="actions">
+          {data.status === 'running' ? (
+            <button className="btn needs-edit" onClick={stop} disabled={busy || data.stopRequested}>
+              {data.stopRequested ? 'Stopping…' : 'Stop'}
+            </button>
+          ) : (
+            <button className="btn needs-edit" onClick={rerun} disabled={busy}>
+              {busy ? (
+                <>
+                  <Spinner size={14} />
+                  Running…
+                </>
+              ) : (
+                'Run again'
+              )}
+            </button>
+          )}
         </div>
       </div>
       {data.error && <div className="notice notice-bad">{data.error}</div>}
@@ -66,7 +125,11 @@ export default function RunPage() {
           <div className="card-head">
             <h2>What changed</h2>
           </div>
-          {data.changes.changes.length ? <ChangeFeed changes={data.changes.changes} now={new Date()} showScraper={false} /> : <p className="muted">Nothing changed in this run.</p>}
+          {data.changes.changes.length ? (
+            <ChangeFeed changes={data.changes.changes} now={new Date()} showScraper={false} />
+          ) : (
+            <p className="muted">{data.itemsNew && !data.changes.changes.length ? 'This was the first run: it learned what is on the site. Changes show from the next run.' : 'Nothing changed in this run.'}</p>
+          )}
           {data.changes.nextBefore && (
             <Link className="link-btn small" href={`/changes?runId=${data.id}`}>
               See every change from this run
@@ -76,6 +139,7 @@ export default function RunPage() {
         <section className="card">
           <div className="card-head">
             <h2>Log</h2>
+            <span className="muted small">{data.logs.length} lines</span>
           </div>
           <ol className="log">
             {data.logs.map((l, i) => (

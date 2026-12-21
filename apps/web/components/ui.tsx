@@ -58,13 +58,13 @@ export function ChangeTag({ kind }: { kind: ChangeKind }) {
   return <span className={`tag ${changeTone(kind)}`}>{CHANGE_LABEL[kind]}</span>;
 }
 
-/** The last runs as small bars, oldest first. */
+/** The last runs as small bars, oldest first. Each bar names its result when pointed at. */
 export function RunDots({ statuses }: { statuses: RunStatus[] }) {
   const list = [...statuses].reverse();
   return (
-    <span className="run-dots" aria-label={`Last ${list.length} runs: ${list.map((s) => STATUS_LABEL[s]).join(', ')}`}>
+    <span className="run-dots" role="img" aria-label={`Last ${list.length} runs, oldest first: ${list.map((s) => STATUS_LABEL[s]).join(', ')}`}>
       {list.map((s, i) => (
-        <i key={i} className={statusTone(s)} />
+        <i key={i} className={statusTone(s)} title={`Run ${i + 1} of ${list.length}: ${STATUS_LABEL[s]}`} />
       ))}
     </span>
   );

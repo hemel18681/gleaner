@@ -41,7 +41,7 @@ export async function seed(options: { reset?: boolean; days?: number; now?: Date
     const db = app.get<Db>(DB);
     const [{ n }] = await db.query<{ n: number }>('select count(*)::int as n from scrapers');
     if (n > 0 && !options.reset) throw new Error('This database already has scrapers. Run with --reset to replace them.');
-    if (options.reset) await db.exec('delete from alert_rules; delete from scrapers;');
+    if (options.reset) await db.exec('delete from alert_rules; delete from scrapers; delete from activity;');
 
     const email = (process.env.SEED_EMAIL ?? 'admin@gleaner.dev').toLowerCase();
     const password = process.env.SEED_PASSWORD ?? 'gleaner-demo-1';
@@ -65,7 +65,7 @@ export async function seed(options: { reset?: boolean; days?: number; now?: Date
     );
 
     const alerts = app.get(AlertsService);
-    const rule = { scraperId: shopId, channel: 'log' as const, webhookUrl: null, enabled: true };
+    const rule = { scraperId: shopId, itemId: null, keyword: null, channel: 'log' as const, webhookUrl: null, email: null, enabled: true };
     await alerts.create({ ...rule, name: 'Drops of 15% or more', kind: 'price_drop', threshold: 15 });
     await alerts.create({ ...rule, name: 'Back in stock', kind: 'back_in_stock', threshold: null });
     await alerts.create({ ...rule, scraperId: null, name: 'Any run that needs a look', kind: 'run_problem', threshold: null });
@@ -75,6 +75,8 @@ export async function seed(options: { reset?: boolean; days?: number; now?: Date
       clock.set(new Date(start.getTime() + day * 86_400_000));
       if (clock.now() > end) break;
       const r = await runner.runNow(shopId, 'seed', 'seed');
+      // The replay has no real clock time, so give each run a believable length (3 to 6 s).
+      await db.query('update runs set finished_at = started_at + make_interval(secs => $2) where id = $1', [r.runId, 3 + ((day * 7) % 30) / 10]);
       say(`${clock.now().toISOString().slice(0, 10)}  ${r.status.padEnd(9)} ${r.itemsFound} items, ${r.itemsNew} new, ${r.itemsChanged} changed`);
     }
     // The next real run is due straight away, so the timer or GitHub Actions picks it up.

@@ -54,6 +54,9 @@ const schema = z
     TRUST_PROXY: z.coerce.number().int().min(0).max(10).optional(),
     RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(240),
     STRICT_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+    /** smtp://user:pass@host:587 or smtps://… Without it, emails are written to the mail log instead of sent. */
+    SMTP_URL: z.string().optional().transform((v) => (v ? v : undefined)),
+    MAIL_FROM: z.string().default('Gleaner <alerts@gleaner.local>'),
   })
   .superRefine((env, ctx) => {
     const isProd = env.NODE_ENV === 'production';
@@ -62,6 +65,9 @@ const schema = z
     }
     if (env.JOB_SECRET !== undefined && env.JOB_SECRET.length < 24) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['JOB_SECRET'], message: 'use at least 24 characters' });
+    }
+    if (env.SMTP_URL && !/^smtps?:\/\//.test(env.SMTP_URL)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['SMTP_URL'], message: 'use smtp://… or smtps://…' });
     }
     if (isProd && env.ALLOW_PRIVATE_TARGETS) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ALLOW_PRIVATE_TARGETS'], message: 'not allowed in production' });
@@ -107,6 +113,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       secure: e.COOKIE_SECURE ?? isProd,
     },
     trustProxy: e.TRUST_PROXY ?? (isProd ? 1 : 0),
+    mail: { smtpUrl: e.SMTP_URL, from: e.MAIL_FROM },
+    demoShopUrl: `${apiUrl}/demo-shop`,
     rateLimit: { perMinute: e.RATE_LIMIT_PER_MINUTE, strictPerMinute: e.STRICT_RATE_LIMIT_PER_MINUTE },
   };
 }

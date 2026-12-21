@@ -96,6 +96,8 @@ export function planRun(
   found: ExtractedItem[],
   opts: { tracked: string[]; roles: { price?: string; stock?: string }; complete: boolean; previousCount: number },
 ): RunPlan {
+  // The very first run only learns what is there. Calling all of it "new" would bury real changes.
+  const baseline = stored.length === 0;
   const byKey = new Map(stored.map((s) => [s.key, s]));
   const plan: RunPlan = { inserts: [], updates: [], unchanged: [], removals: [], changes: [], suspicious: suspiciousDrop(opts.previousCount, found.length) };
   const foundKeys = new Set<string>();
@@ -105,7 +107,7 @@ export function planRun(
     const existing = byKey.get(item.key);
     if (!existing) {
       plan.inserts.push(item);
-      plan.changes.push({ key: item.key, kind: 'new', field: null, oldValue: null, newValue: item.title ?? item.key, pct: null });
+      if (!baseline) plan.changes.push({ key: item.key, kind: 'new', field: null, oldValue: null, newValue: item.title ?? item.key, pct: null });
       continue;
     }
     const hash = trackedHash(item.values, opts.tracked);

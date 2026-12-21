@@ -86,11 +86,22 @@ export function stackDays<K extends string>(
   });
 }
 
-/** The last `count` days as YYYY-MM-DD (UTC), oldest first, ending with `end`'s day. */
-export function lastDays(end: Date, count: number): string[] {
+/** The last `count` days as YYYY-MM-DD in a time zone (UTC by default), oldest first, ending with `end`'s day. */
+export function lastDays(end: Date, count: number, timeZone = 'UTC'): string[] {
+  const key = (d: Date) => {
+    const parts = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).formatToParts(d);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+    return `${get('year')}-${get('month')}-${get('day')}`;
+  };
   const out: string[] = [];
-  for (let i = count - 1; i >= 0; i--) out.push(new Date(end.getTime() - i * 86_400_000).toISOString().slice(0, 10));
+  for (let i = count - 1; i >= 0; i--) out.push(key(new Date(end.getTime() - i * 86_400_000)));
   return out;
+}
+
+/** Whole-number axis steps for counts, so an empty or tiny chart never shows 0.5. */
+export function countTicks(max: number): number[] {
+  if (max <= 4) return Array.from({ length: Math.max(1, Math.ceil(max)) + 1 }, (_, i) => i);
+  return niceTicks(0, max, 3).filter((t) => Number.isInteger(t));
 }
 
 const r = (n: number) => Math.round(n * 10) / 10;

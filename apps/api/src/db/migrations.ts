@@ -148,4 +148,85 @@ export const migrations: { id: string; sql: string }[] = [
       create index alert_deliveries_by_time on alert_deliveries (at desc);
     `,
   },
+  {
+    id: '002_v2',
+    sql: `
+      -- Roles: admins change things, viewers look and export.
+      alter table users add column role text not null default 'admin' check (role in ('admin', 'viewer'));
+      alter table users add column time_zone text not null default 'UTC';
+      alter table users add column currency text not null default 'USD';
+      alter table users add column date_style text not null default 'day' check (date_style in ('day', 'month'));
+      alter table users add column onboarding_hidden boolean not null default false;
+      alter table users add column last_active_at timestamptz;
+
+      alter table sessions add column user_agent text;
+      alter table sessions add column ip text;
+
+      -- One-use links. Only the hash of each token is stored.
+      create table password_resets (
+        id uuid primary key default gen_random_uuid(),
+        user_id uuid not null references users(id) on delete cascade,
+        token_hash text not null unique,
+        expires_at timestamptz not null,
+        used_at timestamptz,
+        created_at timestamptz not null default now()
+      );
+      create table invites (
+        id uuid primary key default gen_random_uuid(),
+        email text not null,
+        role text not null check (role in ('admin', 'viewer')),
+        token_hash text not null unique,
+        invited_by uuid references users(id) on delete set null,
+        expires_at timestamptz not null,
+        accepted_at timestamptz,
+        created_at timestamptz not null default now()
+      );
+
+      -- Who changed what. Kept for 90 days.
+      create table activity (
+        id bigserial primary key,
+        at timestamptz not null,
+        user_id uuid references users(id) on delete set null,
+        user_name text,
+        category text not null check (category in ('scrapers', 'alerts', 'team', 'sign_ins', 'exports', 'settings')),
+        action text not null,
+        target_type text,
+        target_id text,
+        target_name text,
+        detail text
+      );
+      create index activity_by_time on activity (at desc, id desc);
+
+      -- Email alerts, and alerts for one item or for names that contain a word.
+      alter table alert_rules add column email text;
+      alter table alert_rules drop constraint if exists alert_rules_channel_check;
+      alter table alert_rules drop constraint if exists alert_rules_check;
+      alter table alert_rules add constraint alert_rules_channel_check check (channel in ('webhook', 'email', 'log'));
+      alter table alert_rules add constraint alert_rules_target_check check ((channel <> 'webhook' or webhook_url is not null) and (channel <> 'email' or email is not null));
+      alter table alert_rules add column item_id uuid references items(id) on delete cascade;
+      alter table alert_rules add column keyword text;
+      alter table alert_rules add column updated_at timestamptz not null default now();
+      alter table alert_deliveries drop constraint if exists alert_deliveries_status_check;
+      alter table alert_deliveries add constraint alert_deliveries_status_check check (status in ('sent', 'failed', 'logged', 'emailed'));
+      alter table alert_deliveries add column test boolean not null default false;
+
+      -- Stopping a run: the runner checks this flag before each page.
+      alter table runs drop constraint if exists runs_status_check;
+      alter table runs add constraint runs_status_check check (status in ('running', 'succeeded', 'partial', 'failed', 'suspicious', 'stopped'));
+      alter table runs add column stop_requested boolean not null default false;
+      alter table runs add column started_by uuid references users(id) on delete set null;
+      -- Set after the key field changes: the next run re-matches items, so it sends no alerts.
+      alter table scrapers add column quiet_next_run boolean not null default false;
+
+      -- Emails Gleaner sent or would have sent. Without an SMTP server, this is where they go.
+      create table mail_log (
+        id bigserial primary key,
+        at timestamptz not null,
+        to_address text not null,
+        subject text not null,
+        status text not null check (status in ('sent', 'failed', 'not_configured')),
+        error text
+      );
+    `,
+  },
 ];

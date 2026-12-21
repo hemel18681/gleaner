@@ -8,12 +8,18 @@ export interface AlertRule {
   scraper_id: string | null;
   kind: AlertKind;
   threshold: number | null;
-  channel: 'webhook' | 'log';
+  channel: 'webhook' | 'email' | 'log';
   webhook_url: string | null;
+  email?: string | null;
+  /** Only this item. */
+  item_id?: string | null;
+  /** Only items whose name contains this, ignoring case. */
+  keyword?: string | null;
   enabled: boolean;
 }
 
 export interface ChangeForAlert {
+  item_id?: string | null;
   kind: string;
   title: string | null;
   url: string | null;
@@ -33,8 +39,10 @@ export interface RunForAlert {
   note: string | null;
 }
 
-export function matches(rule: AlertRule, run: RunForAlert, changes: ChangeForAlert[]): ChangeForAlert[] {
+export function matches(rule: AlertRule, run: RunForAlert, all: ChangeForAlert[]): ChangeForAlert[] {
   if (rule.scraper_id && rule.scraper_id !== run.scraper_id) return [];
+  const word = rule.keyword?.trim().toLowerCase();
+  const changes = all.filter((c) => (!rule.item_id || c.item_id === rule.item_id) && (!word || (c.title ?? '').toLowerCase().includes(word)));
   switch (rule.kind) {
     case 'run_problem':
       return run.status === 'failed' || run.status === 'suspicious'

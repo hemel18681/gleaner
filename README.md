@@ -63,7 +63,22 @@ Screenshots and a live demo link are coming soon. To see it now, follow the [qui
 - **Export:** CSV (with Excel's byte-order mark, and cells starting with `=`, `+`, `-` or `@` made safe so a scraped value can't run as a formula) and JSON.
 - **Free scheduling three ways:** the GitHub Actions workflow (default for hosting), a built-in one-minute timer for an always-on server, or `POST /api/jobs/run-due` with a secret for any outside cron service.
 - **Security:** scrypt passwords, hashed session tokens in an HTTP-only cookie, CSRF protection (JSON only, allowed origins only), rate limits with a tighter limit on sign-in, run-now and preview, and config that refuses to start in production without a database or with private targets allowed.
-- **Public demo mode:** `PUBLIC_DASHBOARD=true` lets anyone look around read-only (good for a portfolio link). Changes still need a sign-in.
+- **Public demo mode:** `PUBLIC_DASHBOARD=true` lets anyone look around read-only (good for a portfolio link). Changes still need a sign-in. The team list and activity log are never shown to visitors.
+
+### New in version 2
+
+- **Team and roles:** invite people by a one-use link (emailed when SMTP is set up, or shown for you to send). Admins change things; viewers look around and export.
+- **Account settings:** name and email, password change with a strength meter, where you are signed in (sign out one device or all the others), time zone, currency and date style. Charts count days in your time zone.
+- **Forgot and reset password** with a link that works once, for 30 minutes.
+- **Email alerts** through `SMTP_URL`, plus alerts for one item ("Alert me" on any item) or for items whose name has a word. Alerts can be edited, and failed deliveries say what went wrong in plain words.
+- **Search** across items, scrapers, changes and alerts.
+- **Changes** with a search box, scraper and date filters, kind chips, day headings, a count and CSV or JSON export. Every filter lives in the address, so a link shows the same view.
+- **Runs** filtered by scraper, time and result, with **Stop** (keeps what was found) and **Re-run**.
+- **Recipes:** duplicate a scraper, export a recipe as JSON and import it elsewhere, and change the key field without losing history (stored items are re-matched, and that run sends no alerts).
+- **Exports:** items as CSV or JSON, the full price history, and changes.
+- **Activity log:** who changed what, kept for 90 days, with CSV export.
+- **First-run checklist** on the overview with a one-click practice shop, and a public landing page at `/welcome`.
+- Our own dialogs, toasts and menus everywhere (no browser confirm boxes), chart tooltips by mouse and keyboard, and a first run that learns what is there instead of counting every item as new.
 
 ## Phone and desktop
 
@@ -143,7 +158,8 @@ TEST_DATABASE_URL=postgres://user:pass@localhost:5432/gleaner_test npm test -w a
 ```
 
 - `apps/api/test`: the engine (robots.txt, address guard, fetcher retries and redirects, extraction, crawling with pagination and robots, change detection), the whole API end to end against a fake internet (sign-in, CSRF, recipes, preview, runs and every kind of change, layout-change guard, private address refusal, leases, overview, alerts and their one-message rule, CSV safety, the job endpoint, the practice shop, public demo mode), alert wording, the practice shop and the seed script.
-- `apps/web/lib/*.test.ts`: formatting, chart maths, navigation and the phone layout rules.
+- `apps/api/test/v2.e2e.spec.ts`: version 2 end to end: 404 for malformed ids, first runs, prices at the time of a change, change filters and exports, search, key-field changes that keep history, duplicate and recipe export, stopping and re-running runs, item and keyword alerts, email alerts without a mail server, friendly webhook errors, sessions, preferences, password reset and change, invites, viewer permissions and the activity log.
+- `apps/web/lib/*.test.ts`: formatting (time zones and date styles too), chart maths, navigation, the sign-in redirect guard and the phone layout rules.
 
 No test touches the internet. Real sites are replaced by saved fixtures and an in-memory web.
 
@@ -184,6 +200,8 @@ Check each provider's current limits before you rely on them; free tiers change.
 | `MIN_DELAY_MS` | `2000` | Least wait between two pages of one site. Scrapers can ask for more, never less than 1000. |
 | `MAX_PAGES_PER_RUN` | `50` | Upper limit for any scraper. |
 | `ALLOW_PRIVATE_TARGETS` | `true` in development only | Lets scrapers reach localhost. Refused in production. |
+| `SMTP_URL` | empty | `smtp://` or `smtps://` server for email alerts, resets and invites. Empty writes them to the log instead. |
+| `MAIL_FROM` | `Gleaner <alerts@gleaner.local>` | The sender of those emails. |
 | `API_ORIGIN` (web) | `http://localhost:3001` | Where the dashboard forwards `/api`. Read at build time. |
 
 ## Status and roadmap
@@ -191,9 +209,10 @@ Check each provider's current limits before you rely on them; free tiers change.
 These were not possible in the environment this was built in, so treat them as open:
 
 - The live books.toscrape.com site: its recipe was tested against saved copies of its pages, not the site itself.
-- A click-through in a real browser and on a real phone. The pages build and the API was exercised through the dashboard's proxy, but nobody has looked at them on a screen yet.
+- A real phone. Version 2 was clicked through by hand in Chrome on Dec 21, 2026, on a wide window and a 390 px phone-sized window, against the built-in practice shop.
+- Sending email over a real SMTP server (without one, alerts and links go to the alert log).
 - Docker images and `docker compose up`.
-- The GitHub Actions workflows on GitHub, and the free hosts (Render, Vercel, Neon) with real accounts.
+- The free hosts (Render, Vercel, Neon) with real accounts, and the hourly scrape workflow (off until the `SCRAPE_ENABLED` variable is set). The CI workflow runs on every push.
 - Real Slack and Discord webhooks (the message format follows their documented payloads; tests use a fake).
 
 ## License

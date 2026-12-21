@@ -225,7 +225,7 @@ describe('Gleaner API', () => {
       expect(body.content).toBe(body.text);
 
       const deliveries = await admin.get('/alerts/deliveries').expect(200);
-      expect(deliveries.body[0]).toMatchObject({ status: 'sent', matches: 2, ruleName: 'Big drops' });
+      expect(deliveries.body.deliveries[0]).toMatchObject({ status: 'sent', matches: 2, ruleName: 'Big drops' });
     });
 
     it('records a failed delivery without failing the run', async () => {
@@ -247,7 +247,7 @@ describe('Gleaner API', () => {
       expect(res.headers['content-type']).toMatch(/text\/csv/);
       expect(res.headers['content-disposition']).toMatch(/attachment; filename="example-shop-\d{4}-\d{2}-\d{2}\.csv"/);
       expect(res.text).toContain(`"'=HYPERLINK(""https://evil.example"",""Click"")"`);
-      expect(res.text.split('\r\n')[0]).toBe('﻿key,title,price,currency,in_stock,url,first_seen_at,last_seen_at,last_changed_at,removed_at,stock');
+      expect(res.text.split('\r\n')[0]).toBe('﻿key,title,price,currency,in_stock,url,first_seen_at,last_seen_at,last_changed_at,removed_at');
     });
 
     it('exports JSON too', async () => {

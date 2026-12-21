@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alertCondition, bytes, changeDetail, duration, interval, money, pct, relative, statusTone } from './format.ts';
+import { alertCondition, bytes, changeDetail, dateTime, dayHeading, dayKey, duration, fieldValue, initials, interval, money, pct, relative, currencySymbol, statusTone, zoneGroups, zoneLabel, zoneOffset } from './format.ts';
 
 test('money shows the currency symbol and two decimals', () => {
   assert.equal(money(32, 'USD'), '$32.00');
@@ -53,8 +53,44 @@ test('status tones group run results', () => {
 
 test('change detail and alert condition read as plain lines', () => {
   assert.equal(changeDetail({ kind: 'price_down', oldValue: 40, newValue: 32, currency: 'USD' }), '$40.00 → $32.00');
-  assert.equal(changeDetail({ kind: 'new', oldValue: null, newValue: null, currency: 'USD', price: 12 }), '$12.00');
+  assert.equal(changeDetail({ kind: 'new', oldValue: null, newValue: null, currency: 'USD', price: 12 }), 'at $12.00');
   assert.equal(changeDetail({ kind: 'changed', oldValue: 'a', newValue: 'b', field: 'category' }), 'category edited');
   assert.equal(alertCondition('price_drop', 15), 'Price drops by 15% or more');
   assert.equal(alertCondition('run_problem', null), 'A run fails or looks broken');
+});
+
+test('dates follow the time zone and style picked in Settings', () => {
+  const at = '2026-12-20T19:30:00Z';
+  assert.equal(dateTime(at, 'Asia/Dhaka'), '21 Dec, 01:30');
+  assert.equal(dateTime(at, 'UTC', 'month'), 'Dec 20, 7:30 PM');
+  assert.equal(dayKey(at, 'Asia/Dhaka'), '2026-12-21');
+  assert.equal(dayKey(at, 'UTC'), '2026-12-20');
+  assert.equal(dayHeading('2026-12-21', new Date('2026-12-21T05:00:00Z'), 'Asia/Dhaka'), 'Today · Monday 21 December'.replace('December', 'Dec'));
+  assert.equal(zoneOffset('Asia/Dhaka'), 'UTC+6');
+});
+
+test('scraped values read like words, not raw data', () => {
+  assert.equal(fieldValue(12.5, 'price', 'GBP'), '£12.50');
+  assert.equal(fieldValue(false, 'stock', null), 'Sold out');
+  assert.equal(fieldValue('https://shop.test/p/1', 'url', null), 'shop.test/p/1');
+  assert.equal(fieldValue(null, 'text', null), '–');
+  assert.equal(initials('Demo admin'), 'DA');
+  assert.equal(initials('Ana'), 'AN');
+  assert.equal(alertCondition('price_below', 40, 'GBP'), 'Price falls below £40.00');
+});
+
+test('time zones read with their place names, today’s spelling first', () => {
+  assert.equal(zoneLabel('Asia/Calcutta'), 'Kolkata');
+  assert.equal(zoneLabel('America/New_York'), 'New York');
+  assert.equal(zoneLabel('America/Indiana/Knox'), 'Indiana / Knox');
+  assert.equal(zoneLabel('UTC'), 'UTC');
+  const groups = zoneGroups(['Europe/London', 'Asia/Dhaka', 'Asia/Calcutta', 'UTC']);
+  assert.deepEqual(groups.map((g) => g.region), ['Universal', 'Asia', 'Europe']);
+  assert.deepEqual(groups[1].zones, ['Asia/Dhaka', 'Asia/Calcutta']);
+});
+
+test('a price box shows the currency sign, or the code when there is no sign', () => {
+  assert.equal(currencySymbol('BDT'), '৳');
+  assert.equal(currencySymbol('CAD'), 'CAD');
+  assert.equal(currencySymbol(null), '$');
 });

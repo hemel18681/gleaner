@@ -20,6 +20,8 @@ export interface CrawlDeps {
   throttle: HostThrottle;
   robots: RobotsCache;
   log: (level: LogLevel, message: string) => void;
+  /** Asked before each page. True ends the run after the page it is on, keeping what was found. */
+  shouldStop?: () => Promise<boolean>;
 }
 
 export interface CrawlResult {
@@ -29,6 +31,8 @@ export interface CrawlResult {
   pagesBlocked: number;
   /** True only when every page that should have been read was read. Removals are trusted only then. */
   complete: boolean;
+  /** Someone pressed Stop. */
+  stopped?: boolean;
   warnings: string[];
   errors: string[];
   bytes: number;
@@ -85,6 +89,12 @@ export async function crawl(recipe: Recipe, options: CrawlOptions, deps: CrawlDe
         return result;
       }
       if (visited.has(url)) break;
+      if (deps.shouldStop && (await deps.shouldStop())) {
+        result.stopped = true;
+        result.complete = false;
+        deps.log('warn', `Stopped by hand before ${url}`);
+        return result;
+      }
       visited.add(url);
       inChain += 1;
 

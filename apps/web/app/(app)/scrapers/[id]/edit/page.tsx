@@ -11,11 +11,21 @@ import type { Scraper } from '@/lib/types';
 
 export default function EditScraperPage() {
   const { id } = useParams<{ id: string }>();
-  const { canEdit } = useSession();
+  const { canEdit, editBlockedReason } = useSession();
   const { data, error, notFound, reload } = useData<Scraper>(`/scrapers/${id}`);
   useTitle(data ? `Edit ${data.name}` : 'Edit recipe');
-  if (!canEdit) return <Empty title="Sign in to edit scrapers" />;
   if (notFound) return <NotFound what="scraper" href="/scrapers" back="Back to scrapers" />;
+  if (!canEdit)
+    return (
+      <div className="card">
+        <Empty title="Only admins can edit recipes">
+          <p>{editBlockedReason}</p>
+          <Link className="btn" href={`/scrapers/${id}`}>
+            Back to the scraper
+          </Link>
+        </Empty>
+      </div>
+    );
   if (error) return <ErrorNotice error={error} retry={reload} />;
   if (!data) return <Loading what="the recipe" />;
   return (
@@ -26,7 +36,7 @@ export default function EditScraperPage() {
             ← {data.name}
           </Link>
           <h1>Edit recipe</h1>
-          <p>Items keep their history as long as the key field gives the same value.</p>
+          <p>Items keep their history when the key field changes, as long as each item still has a value for it.</p>
         </div>
       </div>
       <RecipeEditor initial={formFromScraper(data)} scraperId={id} />

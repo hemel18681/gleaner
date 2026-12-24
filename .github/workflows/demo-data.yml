@@ -1,0 +1,68 @@
+# Demo data for the hosted live demo.
+#   - Every Sunday at 21:00 UTC (3 AM Monday in Dhaka) it replaces the scrapers, runs and alerts with
+#     fresh sample data (30 days of price history). The hourly scrape keeps adding real runs in between.
+#   - Run it by hand from the Actions tab: "seed" adds the demo data once (safe to repeat),
+#     "reset" wipes and re-seeds right away.
+#
+# Needs the secret DATABASE_URL in the repository's Production environment (the Neon connection string the live API uses).
+# Until it is set, every run skips without touching anything.
+name: Demo data
+
+on:
+  schedule:
+    - cron: '0 21 * * 0'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'seed (add demo data if missing) or reset (wipe and re-seed)'
+        required: true
+        default: seed
+        type: choice
+        options: [seed, reset]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-data
+  cancel-in-progress: false
+
+jobs:
+  demo-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # DATABASE_URL is stored as a secret of the "Production" environment.
+    environment: Production
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # The seeded scraper points at the practice shop served by the live API.
+      APP_URL: ${{ vars.APP_URL || 'https://gleaner-demo.vercel.app' }}
+      PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL || 'https://gleaner-api.vercel.app' }}
+    steps:
+      - name: Check the database secret
+        id: check
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL is not set; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - if: steps.check.outputs.skip != 'true'
+        run: npm ci --workspace apps/api --include-workspace-root=false
+      - name: Seed or reset
+        if: steps.check.outputs.skip != 'true'
+        env:
+          NODE_ENV: production
+          ACTION: ${{ github.event_name == 'schedule' && 'reset' || github.event.inputs.action }}
+        run: |
+          if [ "$ACTION" = reset ]; then
+            npm run seed -w apps/api -- --reset
+          else
+            npm run seed -w apps/api
+          fi

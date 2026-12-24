@@ -5,9 +5,12 @@
 # Set these in Settings > Secrets and variables > Actions:
 #   secret   DATABASE_URL     your Postgres (for example Neon's free tier), with ?sslmode=require
 #   variable APP_URL          the dashboard address, used in the bot's User-Agent contact link
+#                             (defaults to the live demo, https://gleaner-demo.vercel.app)
 #   variable PUBLIC_API_URL   the API address; the practice shop lives there
-#   variable SCRAPE_ENABLED   true to turn the hourly schedule on (off by default, so a new
-#                             fork or a private copy doesn't spend Actions minutes)
+#                             (defaults to the live demo, https://gleaner-api.vercel.app)
+#   variable SCRAPE_ENABLED   false to pause the hourly schedule (it runs by default; runs skip
+#                             until DATABASE_URL is set, and GitHub never runs schedules in forks)
+# The live demo keeps DATABASE_URL as a secret of the repository's Production environment.
 #
 # GitHub may start scheduled runs a few minutes late and pauses them after 60 days
 # without a commit in a public repository. Run it by hand from the Actions tab any time.
@@ -31,27 +34,42 @@ concurrency:
 
 jobs:
   scrape:
-    if: ${{ vars.SCRAPE_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ vars.SCRAPE_ENABLED != 'false' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: Production
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # The live demo's addresses; override with repository variables for your own deployment.
+      APP_URL: ${{ vars.APP_URL || 'https://gleaner-demo.vercel.app' }}
+      PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL || 'https://gleaner-api.vercel.app' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check the database secret
+        id: check
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL is not set; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci --workspace apps/api --include-workspace-root=false
-      - run: npm run build -w apps/api
+      - if: steps.check.outputs.skip != 'true'
+        run: npm ci --workspace apps/api --include-workspace-root=false
+      - if: steps.check.outputs.skip != 'true'
+        run: npm run build -w apps/api
       - name: Wake the API so the practice shop answers
-        if: ${{ vars.PUBLIC_API_URL != '' }}
-        run: curl --silent --show-error --max-time 90 --retry 3 --retry-delay 10 "${{ vars.PUBLIC_API_URL }}/api/health" || true
+        if: steps.check.outputs.skip != 'true'
+        run: curl --silent --show-error --max-time 90 --retry 3 --retry-delay 10 "$PUBLIC_API_URL/api/health" || true
       - name: Run scrapers
+        if: steps.check.outputs.skip != 'true'
         working-directory: apps/api
         env:
           NODE_ENV: production
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          APP_URL: ${{ vars.APP_URL || 'http://localhost:3000' }}
-          PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL || 'http://localhost:3001' }}
           SCRAPER_ID: ${{ github.event.inputs.scraper }}
         run: |
           if [ -n "$SCRAPER_ID" ]; then

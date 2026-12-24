@@ -168,7 +168,7 @@ No test touches the internet. Real sites are replaced by saved fixtures and an i
 | Piece | Free option | Notes |
 | --- | --- | --- |
 | Database | Neon free Postgres | Add `?sslmode=require`. |
-| Schedule | GitHub Actions (`.github/workflows/scrape.yml`) | Hourly at :17. Set the `DATABASE_URL` secret, the `APP_URL` and `PUBLIC_API_URL` variables, and `SCRAPE_ENABLED=true` to turn the schedule on (it is off until then). Public repositories get unlimited minutes; private ones get a monthly free allowance. GitHub may start scheduled runs late and pauses them after 60 days without activity. |
+| Schedule | GitHub Actions (`.github/workflows/scrape.yml`) | Hourly at :17. It runs once the `DATABASE_URL` secret is set (as a secret of the `Production` environment); set the `APP_URL` and `PUBLIC_API_URL` variables to point it at your own deployment, or `SCRAPE_ENABLED=false` to pause it. Public repositories get unlimited minutes; private ones get a monthly free allowance. GitHub may start scheduled runs late and pauses them after 60 days without activity. |
 | API | Render free web service (Docker) | Sleeps after 15 minutes idle and takes up to a minute to wake; the workflow wakes it before scraping the practice shop. Set `NODE_ENV=production`, `DATABASE_URL`, `APP_URL`, `PUBLIC_API_URL`, `PUBLIC_DASHBOARD=true` for a portfolio demo. Leave `RUN_SCHEDULER` off; GitHub Actions does the scheduling. |
 | Dashboard | Vercel hobby | Root directory `apps/web`. Set `API_ORIGIN` to the API's address **before building**; Next.js fixes the proxy target at build time. |
 | Alerts | A Slack or Discord webhook | Both free. |
@@ -212,7 +212,7 @@ These were not possible in the environment this was built in, so treat them as o
 - A real phone. Version 2 was clicked through by hand in Chrome on Dec 21, 2026, on a wide window and a 390 px phone-sized window, against the built-in practice shop.
 - Sending email over a real SMTP server (without one, alerts and links go to the alert log).
 - Docker images and `docker compose up`.
-- The free hosts (Render, Vercel, Neon) with real accounts, and the hourly scrape workflow (off until the `SCRAPE_ENABLED` variable is set). The CI workflow runs on every push.
+- The free hosts (Render, Vercel, Neon) with real accounts, and the hourly scrape workflow (it skips until the `DATABASE_URL` secret is set). The CI workflow runs on every push.
 - Real Slack and Discord webhooks (the message format follows their documented payloads; tests use a fake).
 
 ## License

@@ -39,7 +39,7 @@ The name Gleaner is confirmed. The logo lives in `apps/web/components/ui.tsx` (B
 
 ## Screenshots
 
-Screenshots and a live demo link are coming soon. To see it now, follow the [quick start](#quick-start): it runs locally in a few minutes with no accounts.
+**Live demo: [gleaner-demo.vercel.app](https://gleaner-demo.vercel.app)**. The dashboard is open read-only; [sign in](https://gleaner-demo.vercel.app/sign-in) as `admin@gleaner.dev` with the password `gleaner-demo-1` to make changes. It scrapes its own [practice shop](https://gleaner-api.vercel.app/demo-shop) every hour, and the sample data is refreshed every Sunday. To run it yourself, follow the [quick start](#quick-start): it runs locally in a few minutes with no accounts.
 
 <!-- Add images to docs/screenshots/ and list them here, for example:
 ![Dashboard](docs/screenshots/dashboard.png) -->
